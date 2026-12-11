@@ -97,12 +97,12 @@
         <div class="small bold" style="color:var(--ink)">Factor weights</div>${factors}</div></details>`;
 
       return `<div class="head"><div><h1>My plan</h1><p>${m(cap, { compact: true })} in year one</p></div>
-        <div class="row"><button class="btn line" data-export="xlsx">${ic('download')} Excel</button><button class="btn line" data-export="tex">${ic('file')} LaTeX</button><button class="btn line" onclick="window.print()">${ic('print')} Print</button></div></div>
+        <div class="row"><button class="btn line" data-export="xlsx">${ic('download')} Excel</button><button class="btn line" data-export="tex">${ic('file')} LaTeX</button><button class="btn line" data-export="print">${ic('print')} Print</button></div></div>
         ${summary}${funding}${alloc}${secs.join('')}${how}${UI.disclaimer()}`;
     },
     mount(root) {
       UI.on(root, 'click', '[data-open]', (e, el) => UI.openAsset && UI.openAsset(el.dataset.open));
-      UI.on(root, 'click', '[data-export]', (e, el) => { try { if (el.dataset.export === 'xlsx') M.report.xlsx(M.result); else M.report.texDownload(M.result); UI.toast('Downloaded'); } catch (err) { console.error(err); UI.toast('Export failed'); } });
+      UI.on(root, 'click', '[data-export]', (e, el) => { try { if (el.dataset.export === 'print') { window.print(); return; } if (el.dataset.export === 'xlsx') M.report.xlsx(M.result); else M.report.texDownload(M.result); UI.toast('Downloaded'); } catch (err) { console.error(err); UI.toast('Export failed'); } });
     },
   };
 })((window.Meridian = window.Meridian || {}));

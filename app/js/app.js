@@ -108,7 +108,9 @@
   /** a broken view must never take the app down: show a recoverable message instead of a blank page */
   function crash(err, host) {
     console.error('[Meridian]', err);
-    host.innerHTML = `<div class="empty" style="padding:12vh 20px;text-align:center"><h2>Something went wrong</h2><p class="muted mt8">Your data is safe. Try again, or go back to the overview.</p><div class="row mt24" style="justify-content:center;gap:8px"><button class="btn primary" onclick="location.reload()">Reload</button><a class="btn line" href="#/">Overview</a></div></div>`;
+    host.innerHTML = `<div class="empty" style="padding:12vh 20px;text-align:center"><h2>Something went wrong</h2><p class="muted mt8">Your data is safe. Try again, or go back to the overview.</p><div class="row mt24" style="justify-content:center;gap:8px"><button class="btn primary" data-reload>Reload</button><a class="btn line" href="#/">Overview</a></div></div>`;
+    const reload = host.querySelector('[data-reload]');
+    if (reload) reload.addEventListener('click', () => location.reload());
   }
   let lastWarn = 0;
   const warn = () => { if (Date.now() - lastWarn > 4000) { lastWarn = Date.now(); UI.toast('Something went wrong. Your data is safe.'); } };
