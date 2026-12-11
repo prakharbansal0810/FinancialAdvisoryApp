@@ -1,0 +1,19 @@
+{
+ "emi": 9321.311878335218,
+ "amort_pay": 9321.311878335218,
+ "amort_months": 88,
+ "amort_interest": 349855.72730522003,
+ "fv_final": 10126533.011922875,
+ "payoff_av_months": 53,
+ "payoff_av_interest": 253988.43965691657,
+ "payoff_sn_months": 53,
+ "payoff_sn_interest": 259666.45837420394,
+ "sim20_p10_real": 3122970.2471819012,
+ "sim20_p50_real": 5314083.114675433,
+ "sim20_p90_real": 9398165.91999617,
+ "sim20_p50_nominal": 14099844.533115052,
+ "sim20_prob": 0.508,
+ "sim5_p50_nominal": 475322.4355174043,
+ "sim5_p10_nominal": 395786.902163398,
+ "stress_gfc": -26.2
+}

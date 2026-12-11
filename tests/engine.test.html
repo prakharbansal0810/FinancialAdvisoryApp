@@ -1,0 +1,173 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Meridian engine tests</title>
+<style>
+  body{font:14px/1.5 -apple-system,system-ui,sans-serif;max-width:820px;margin:32px auto;padding:0 16px;color:#111}
+  .ok{color:#0a7a2f}.bad{color:#c00;font-weight:600}h1{font-size:20px}pre{background:#f5f5f5;padding:8px;border-radius:6px;overflow:auto}
+</style>
+<h1>Meridian engine tests</h1>
+<div id="out"></div>
+<script src="../app/data/stocks.js"></script>
+<script src="../app/data/funds.js"></script>
+<script src="../app/data/market.js"></script>
+<script src="../app/js/core/util.js"></script>
+<script src="../app/js/core/xlsx.js"></script>
+<script src="../app/js/core/report.js"></script>
+<script src="../app/js/core/config.js"></script>
+<script src="../app/js/core/data.js"></script>
+<script src="../app/js/engine/assumptions.js"></script>
+<script src="../app/js/engine/profile.js"></script>
+<script src="../app/js/engine/screener.js"></script>
+<script src="../app/js/engine/allocation.js"></script>
+<script src="../app/js/engine/projection.js"></script>
+<script>
+(function () {
+  const M = window.Meridian, U = M.util, E = M.engine, out = document.getElementById('out');
+  let pass = 0, fail = 0;
+  const log = (ok, name, extra) => {
+    ok ? pass++ : fail++;
+    out.insertAdjacentHTML('beforeend', `<div class="${ok ? 'ok' : 'bad'}">${ok ? '✓' : '✗'} ${name}${extra ? ' — <small>' + extra + '</small>' : ''}</div>`);
+  };
+  const t = (name, fn) => { try { const r = fn(); log(r !== false, name, typeof r === 'string' ? r : ''); } catch (e) { log(false, name, e.stack || e.message); } };
+  const near = (a, b, tol) => Math.abs(a - b) <= tol;
+
+  t('data loads', () => { M.data.init(); return `${M.data.stocks.length} stocks, ${M.data.funds.length} funds, as of ${M.data.asOf}`; });
+
+  const runFor = (mut) => { const p = Object.assign(E.defaultProfile('IN'), mut || {}); return E.run(p); };
+
+  t('allocation sums to 100 for every risk level', () => {
+    for (const reaction of [0, 25, 50, 75, 100]) for (const horizon of [1, 3, 7, 15, 30]) {
+      const r = runFor({ reaction, horizon }), s = U.sum(Object.values(r.plan.weights));
+      if (s !== 100) throw new Error(`reaction ${reaction} horizon ${horizon} -> ${s}`);
+    }
+    return '25 combinations OK';
+  });
+  t('equity rises with risk tolerance (same situation)', () => {
+    const a = runFor({ reaction: 0, experience: 0, style: 'income' }).plan.weights.equity;
+    const b = runFor({ reaction: 100, experience: 2, style: 'growth' }).plan.weights.equity;
+    return a < b ? `${a}% < ${b}%` : false;
+  });
+  t('short horizon caps equity', () => {
+    const w = runFor({ reaction: 100, experience: 2, style: 'growth', horizon: 2 }).plan.weights.equity;
+    return w <= 12 ? `${w}% ≤ 12%` : false;
+  });
+  t('high-cost debt is flagged and takes priority', () => {
+    const r = runFor({ debtPayments: 15000, debtRate: 24, debtBalance: 300000, lumpSum: 400000 });
+    return r.an.highCost && r.an.waterfall.toDebt > 0 && r.an.actions.some((a) => a.id === 'debt') ? `repaying ${r.an.waterfall.toDebt}` : false;
+  });
+  t('thin emergency fund is funded before investing', () => {
+    const r = runFor({ emergency: 10000, lumpSum: 500000 });
+    return r.an.waterfall.toStarter > 0 && r.an.waterfall.investNow < 500000 ? `to safety ${r.an.waterfall.toStarter}, invest ${r.an.waterfall.investNow}` : false;
+  });
+  t('negative cash flow warns and invests nothing monthly', () => {
+    const r = runFor({ income: 50000, expenses: 60000 });
+    return r.an.surplus < 0 && r.an.monthly.invest === 0 && r.an.actions[0].id === 'deficit';
+  });
+  t('values exclusions respected in stock picks', () => {
+    const r = runFor({ values: ['tobacco', 'fossil', 'weapons', 'alcohol', 'gambling'], assets: ['funds', 'stocks', 'bonds'], experience: 2, lumpSum: 4000000 });
+    const bad = r.plan.instruments.stocks.filter((s) => s.o.ex);
+    return bad.length === 0 ? `${r.plan.instruments.stocks.length} picks, none excluded` : bad.map((s) => s.o.s).join();
+  });
+  t('stock picks respect sector cap & weights sum to 1', () => {
+    const r = runFor({ experience: 2, lumpSum: 4000000, monthlyInvest: 30000 });
+    const st = r.plan.instruments.stocks, sec = {};
+    st.forEach((s) => { sec[s.o.sector] = (sec[s.o.sector] || 0) + 1; });
+    const mx = Math.max(0, ...Object.values(sec)), sw = U.sum(st.map((s) => s.weight));
+    return st.length >= 5 && near(sw, 1, 0.001) && mx <= Math.ceil(st.length * 0.3) + 0 ? `${st.length} picks, max ${mx} per sector` : `n=${st.length} sumW=${sw} maxSec=${mx}`;
+  });
+  t('determinism: same profile → identical plan', () => {
+    const a = JSON.stringify(runFor({ experience: 2, lumpSum: 3000000 }).plan.weights), b = JSON.stringify(runFor({ experience: 2, lumpSum: 3000000 }).plan.weights);
+    const sa = runFor({ experience: 2, lumpSum: 3000000 }).plan.instruments.stocks.map((s) => s.o.s).join();
+    const sb = runFor({ experience: 2, lumpSum: 3000000 }).plan.instruments.stocks.map((s) => s.o.s).join();
+    return a === b && sa === sb;
+  });
+  t('monte-carlo: bands ordered, median ≈ deterministic growth', () => {
+    const s = E.simulate({ initial: 100000, contrib: new Array(120).fill(0), years: 10, mu: 8, vol: 15, infl: 0 });
+    const p10 = s.nominal[0.1][10], p50 = s.nominal[0.5][10], p90 = s.nominal[0.9][10];
+    const det = 100000 * Math.pow(1.08, 10);
+    return p10 < p50 && p50 < p90 && p50 > det * 0.85 && p50 < det * 1.0 ? `p10 ${Math.round(p10)} p50 ${Math.round(p50)} p90 ${Math.round(p90)} (det ${Math.round(det)})` : false;
+  });
+  t('monte-carlo: zero vol ≈ deterministic', () => {
+    const s = E.simulate({ initial: 100000, contrib: new Array(120).fill(1000), years: 10, mu: 8, vol: 0.01, infl: 0 });
+    const det = E.fv(100000, 1000, 10, 8).final;
+    return near(s.nominal[0.5][10] / det, 1, 0.01) ? `${Math.round(s.nominal[0.5][10])} vs ${Math.round(det)}` : false;
+  });
+  t('required monthly: more confidence needs more money', () => {
+    const r = runFor({ goal: 'wealth', target: 20000000, horizon: 15 });
+    const a = E.requiredMonthly(r, 0.5), b = E.requiredMonthly(r, 0.9);
+    return a < b ? `50%: ${Math.round(a)}  90%: ${Math.round(b)}` : false;
+  });
+  t('EMI formula', () => near(E.emi(1000000, 8.5, 240), 8678, 5) ? E.emi(1000000, 8.5, 240).toFixed(2) : false);
+  t('amortization pays off & extra payment saves interest', () => {
+    const a = E.amortize(1000000, 8.5, 240, 0), b = E.amortize(1000000, 8.5, 240, 5000);
+    return near(a.months, 240, 1) && b.interest < a.interest && b.months < a.months ? `${a.months}→${b.months} months` : false;
+  });
+  t('payoff: avalanche ≤ snowball interest', () => {
+    const d = [{ name: 'Card', balance: 100000, rate: 36, min: 4000 }, { name: 'Car', balance: 300000, rate: 9, min: 8000 }, { name: 'Personal', balance: 50000, rate: 16, min: 2500 }];
+    const av = E.payoff(d, 25000, 'avalanche'), sn = E.payoff(d, 25000, 'snowball');
+    return av.interest <= sn.interest + 1 ? `avalanche ${Math.round(av.interest)} ≤ snowball ${Math.round(sn.interest)}` : false;
+  });
+  t('stress: 100% equity loses the equity shock', () => near(E.stress({ equity: 100 }, 1000)[0].pct, -50, 0.001));
+  t('rebalance: new money goes to underweight only', () => {
+    const r = E.rebalance({ equity: 800, bonds: 100, gold: 100, realestate: 0, crypto: 0, cash: 0 }, { equity: 60, bonds: 30, gold: 10, realestate: 0, crypto: 0, cash: 0 }, 100);
+    const b = r.rows.find((x) => x.id === 'bonds').buy, e = r.rows.find((x) => x.id === 'equity').buy;
+    return b > 0 && e === 0 && near(U.sum(r.rows.map((x) => x.buy)), 100, 1) ? `bonds +${b.toFixed(0)}` : false;
+  });
+  t('money formatting (INR lakh/crore, USD)', () => U.money(12500000, 'INR') === '₹1.25 Cr' && U.money(450000, 'INR') === '₹4.5 L' && U.money(1250000, 'USD') === '$1.25M' && U.money(45000, 'INR') === '₹45,000' ? 'ok' : [U.money(12500000, 'INR'), U.money(450000, 'INR'), U.money(1250000, 'USD'), U.money(45000, 'INR')].join(' | '));
+  t('parseMoney shorthand', () => U.parseMoney('1.5L') === 150000 && U.parseMoney('2cr') === 20000000 && U.parseMoney('3,50,000') === 350000 && U.parseMoney('5k') === 5000);
+  t('every country builds a plan without error', () => {
+    Object.keys(M.cfg.COUNTRIES).forEach((c) => { const r = E.run(E.defaultProfile(c)); if (U.sum(Object.values(r.plan.weights)) !== 100) throw new Error(c); });
+    return Object.keys(M.cfg.COUNTRIES).length + ' countries';
+  });
+  t('perf: full run() < 150 ms', () => { const t0 = performance.now(); for (let i = 0; i < 5; i++) E.run(E.sampleProfile('IN')); const dt = (performance.now() - t0) / 5; return dt < 150 ? dt.toFixed(1) + ' ms per run' : false; });
+
+  /* ───────── reliability ───────── */
+  t('monte-carlo: result independent of which horizon ran first', () => {
+    const a = E.simulate({ initial: 1000, contrib: [100], years: 10, mu: 8, vol: 15, infl: 3 }).nominal[0.5][10];
+    E.simulate({ initial: 1, contrib: [1], years: 45, mu: 7, vol: 12, infl: 3 });
+    const b = E.simulate({ initial: 1000, contrib: [100], years: 10, mu: 8, vol: 15, infl: 3 }).nominal[0.5][10];
+    return a === b ? 'identical' : `${a} vs ${b}`;
+  });
+  t('sanitizeProfile repairs corrupt data and never throws', () => {
+    const p = E.sanitizeProfile({ country: 'ZZ', age: 'abc', income: -5, horizon: 999, regions: ['nope'], assets: 'x', goal: 'lottery', reaction: NaN, style: 7, values: ['tobacco', 'bogus'] });
+    const r = E.run(p);
+    const ok = p.country === 'IN' && p.age >= 18 && p.income === 0 && p.horizon === 50 && p.regions.length > 0 && Array.isArray(p.assets) && p.assets.length > 0 && !!M.cfg.GOALS[p.goal] && isFinite(p.reaction) && p.values.length <= 1 && isFinite(r.plan.stats.mu);
+    return ok ? 'repaired' : JSON.stringify(p);
+  });
+  t('sanitizeProfile leaves a valid profile unchanged', () => { const p = E.sampleProfile('US'); const q = E.sanitizeProfile(p); return ['age', 'income', 'goal', 'horizon', 'country', 'reaction'].every((k) => p[k] === q[k]); });
+  t('golden vectors: engine matches the independent C++ / Python implementations', () => {
+    const x = new XMLHttpRequest();
+    try { x.open('GET', '../verify/golden.json', false); x.send(); } catch (e) { return 'skipped (serve over http to run)'; }
+    if (x.status !== 200) return 'skipped (serve over http to run)';
+    const g = JSON.parse(x.responseText), s20 = E.simulate({ initial: 500000, contrib: [20000], years: 20, mu: 9, vol: 14, infl: 5 });
+    const am = E.amortize(1000000, 9.5, 240, 5000, 100000), debts = [{ name: 'a', balance: 200000, rate: 24, min: 6000 }, { name: 'b', balance: 800000, rate: 9, min: 9000 }, { name: 'c', balance: 50000, rate: 14, min: 2500 }];
+    const got = { emi: E.emi(1000000, 9.5, 240), amort_months: am.months, amort_interest: am.interest, fv_final: E.fv(100000, 20000, 15, 9, 5).final, payoff_av_interest: E.payoff(debts, 25000, 'avalanche').interest, payoff_sn_interest: E.payoff(debts, 25000, 'snowball').interest, sim20_p50_real: s20.real[0.5][20], sim20_p90_real: s20.real[0.9][20], sim20_prob: s20.probAtLeast(14000000) };
+    const bad = Object.keys(got).filter((k) => Math.abs(got[k] - g[k]) / Math.max(1, Math.abs(g[k])) > 1e-9);
+    return bad.length ? 'mismatch: ' + bad.join(', ') : Object.keys(got).length + ' values match';
+  });
+  t('xlsx: valid zip (CRC-32 of every entry) with all parts', () => {
+    const bytes = M.xlsx.build(M.report.sheets(E.run(E.sampleProfile('IN'))));
+    const dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+    let e = bytes.length - 22; while (e >= 0 && dv.getUint32(e, true) !== 0x06054b50) e--;
+    if (e < 0) return false;
+    const n = dv.getUint16(e + 10, true); let c = dv.getUint32(e + 16, true), names = [];
+    for (let i = 0; i < n; i++) {
+      const crc = dv.getUint32(c + 16, true), size = dv.getUint32(c + 24, true), nl = dv.getUint16(c + 28, true), off = dv.getUint32(c + 42, true);
+      names.push(new TextDecoder().decode(bytes.subarray(c + 46, c + 46 + nl)));
+      const lnl = dv.getUint16(off + 26, true), data = bytes.subarray(off + 30 + lnl, off + 30 + lnl + size);
+      if (M.xlsx.crc32(data) !== crc) throw new Error('CRC mismatch in ' + names[i]);
+      c += 46 + nl;
+    }
+    return ['[Content_Types].xml', 'xl/workbook.xml', 'xl/styles.xml', 'xl/worksheets/sheet4.xml'].every((x) => names.indexOf(x) >= 0) ? n + ' parts' : false;
+  });
+  t('latex: escaping and balanced environments', () => {
+    if (M.report.texEscape('A & B_C 50% $5 #1 {x}') !== 'A \\& B\\_C 50\\% \\$5 \\#1 \\{x\\}') return 'escape: ' + M.report.texEscape('A & B_C 50% $5 #1 {x}');
+    const tex = M.report.tex(E.run(E.sampleProfile('IN')));
+    const count = (re) => (tex.match(re) || []).length;
+    return count(/\\begin\{/g) === count(/\\end\{/g) && /\\end\{document\}\s*$/.test(tex) && !/[^\u0000-\u024f]/.test(tex) ? count(/\\begin\{/g) + ' environments' : false;
+  });
+
+  out.insertAdjacentHTML('afterbegin', `<h2 class="${fail ? 'bad' : 'ok'}">${pass} passed, ${fail} failed</h2>`);
+  window.__testResult = { pass, fail };
+})();
+</script>
