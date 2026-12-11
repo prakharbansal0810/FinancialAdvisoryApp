@@ -8,7 +8,7 @@ Answer 20 questions about your income, debts, savings, goals and nerves. Meridia
   <img src="docs/img/welcome.jpg" alt="Meridian welcome screen" width="760">
 </p>
 
-> **Status:** pre-launch. 32 people have used it so far; it is not yet hosted publicly. See [Deployment](docs/DEPLOYMENT.md) for how to put it online.
+> **Live:** <https://prakharbansal0810.github.io/FinancialAdvisoryApp/> · 32 people used it before this public launch. See [Project history](#project-history) and [Deployment](docs/DEPLOYMENT.md).
 > **Not financial advice.** Meridian is an educational planning tool, not a licensed adviser. See [Risks and open items](#risks-and-open-items).
 
 ---
@@ -29,6 +29,7 @@ Answer 20 questions about your income, debts, savings, goals and nerves. Meridia
 - [Refreshing the market data](#refreshing-the-market-data)
 - [Technology](#technology)
 - [Limitations](#limitations)
+- [Project history](#project-history)
 
 ---
 
@@ -254,6 +255,10 @@ Then re-run `ml/forecast.py` and `ml/calibrate.py` so the model files match the 
 - `docs/methodology.tex` and the plan's `.tex` export were checked structurally but **not compiled** (no TeX engine was available when they were written).
 - The Excel export was verified with an independent formula engine, not opened in Microsoft Excel.
 - Tax treatment is described, not calculated. Check taxes, fees and product availability before acting.
+
+## Project history
+
+The original Streamlit prototype (`FinancialAdvisorApp`) was developed in **April 2025**. Meridian, the web app that grew out of it, was built in **December 2026**, and the code was moved to GitHub then so it could be hosted publicly. The commit dates in this repository show when the code was committed here, not when the prototype was first written.
 
 ## Disclaimer
 
