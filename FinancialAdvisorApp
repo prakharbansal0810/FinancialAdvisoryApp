@@ -1,0 +1,293 @@
+import streamlit as st
+import pandas as pd
+import matplotlib.pyplot as plt
+import yfinance as yf
+
+# Functions
+def calculate_savings(income, expenses):
+    savings = income - sum(expenses.values())
+    savings_rate = (savings / income) * 100 if income > 0 else 0
+    return max(savings, 0), savings_rate  # Ensure savings is non-negative
+
+def calculate_investment_growth(savings, investment_allocation, years, return_rates, monthly_contribution=0):
+    yearly_values = {year: 0 for year in range(1, years + 1)}
+    category_growth = {category: [] for category in investment_allocation}
+    
+    for category, percentage in investment_allocation.items():
+        if category in return_rates:
+            rate = return_rates[category] / 100
+            principal = savings * (percentage / 100)
+            
+            for year in range(1, years + 1):
+                if category == "Mutual Funds":
+                    # For mutual funds, add the yearly contribution
+                    if year == 1:
+                        # First year includes initial principal
+                        value = principal * (1 + rate) + monthly_contribution * 12
+                    else:
+                        # Subsequent years compound previous value and add new contributions
+                        previous_value = category_growth[category][year-2]
+                        value = previous_value * (1 + rate) + monthly_contribution * 12
+                else:
+                    # For other investments, just compound the initial principal
+                    value = principal * ((1 + rate) ** year)
+                
+                yearly_values[year] += value
+                category_growth[category].append(value)
+    
+    return yearly_values, category_growth
+
+def fetch_stock_data(tickers, period="1y"):
+    stock_data = {}
+    for ticker in tickers:
+        try:
+            stock = yf.Ticker(ticker)
+            history = stock.history(period=period)
+            
+            if not history.empty:
+                # Store the current price as a scalar value
+                current_price = history['Close'].iloc[-1]
+                
+                # Add the current price as a scalar, not a Series
+                history_with_price = history.copy()
+                history_with_price.loc[:, 'Current_Price_Value'] = current_price
+                
+                stock_data[ticker] = history_with_price
+        except Exception as e:
+            st.warning(f"Error fetching data for {ticker}: {e}")
+    
+    return stock_data
+
+def recommend_stocks(stock_data, risk_tolerance, monthly_savings):
+    if not stock_data:
+        return []
+        
+    # Calculate volatility for all stocks
+    volatilities = {}
+    current_prices = {}
+    
+    for ticker, data in stock_data.items():
+        if 'Close' in data.columns and len(data['Close']) > 1:
+            try:
+                volatilities[ticker] = data['Close'].pct_change().std()
+                # Get the current price as a scalar value
+                current_prices[ticker] = data['Current_Price_Value'].iloc[0]
+            except Exception as e:
+                st.warning(f"Error processing {ticker}: {e}")
+                continue
+    
+    if not volatilities:
+        return []
+        
+    # Convert to a DataFrame for easier percentile calculation
+    volatility_df = pd.DataFrame(list(volatilities.items()), columns=["Ticker", "Volatility"])
+    price_df = pd.DataFrame(list(current_prices.items()), columns=["Ticker", "Current Price"])
+    
+    # Merge volatility and price data
+    stock_df = pd.merge(volatility_df, price_df, on="Ticker")
+    
+    if stock_df.empty:
+        return []
+    
+    # Calculate percentiles for volatility
+    low_threshold = stock_df['Volatility'].quantile(0.25)  # Bottom 25%
+    medium_threshold = stock_df['Volatility'].quantile(0.75)  # Top 25%
+    
+    # Filter stocks based on risk tolerance
+    if risk_tolerance == "Low":
+        filtered_stocks = stock_df[stock_df['Volatility'] <= low_threshold]
+    elif risk_tolerance == "Medium":
+        filtered_stocks = stock_df[(stock_df['Volatility'] > low_threshold) & 
+                                  (stock_df['Volatility'] <= medium_threshold)]
+    elif risk_tolerance == "High":
+        filtered_stocks = stock_df[stock_df['Volatility'] > medium_threshold]
+    else:
+        filtered_stocks = pd.DataFrame()
+    
+    # Filter stocks based on affordability (price <= monthly savings)
+    if monthly_savings > 0:
+        filtered_stocks = filtered_stocks[filtered_stocks['Current Price'] <= monthly_savings]
+    
+    return filtered_stocks['Ticker'].tolist()
+
+# Currency conversion rates (approximate)
+def get_currency_conversion_rate(currency):
+    # Approximate conversion rates (USD as base)
+    conversion_rates = {
+        "USD ($)": 1.0,
+        "EUR (€)": 0.85,
+        "INR (₹)": 83.0
+    }
+    return conversion_rates.get(currency, 1.0)
+
+# Streamlit App
+st.set_page_config(page_title="Personal Finance & Investment Tracker", layout="wide")
+st.title(" Personal Finance & Investment Tracker")
+
+# Sidebar for Currency Selection - Removed GBP
+currency = st.sidebar.selectbox("Select Currency", ["INR (₹)", "USD ($)", "EUR (€)"])
+
+# Tabs for Navigation
+tab1, tab2, tab3, tab4, tab5 = st.tabs(["Income & Expenses", "Investments", "Goals & Trends", "Debt EMI Calculator", "Stock Suggester"])
+
+# Income & Expenses Section
+with tab1:
+    st.header("Income & Expense Tracking")
+    income = st.number_input(f"Total Monthly Income ({currency})", min_value=0.0, format="%.2f")
+    
+    st.subheader("Monthly Expenses by Category")
+    expense_categories = ["Rent", "Groceries", "Utilities", "Transportation", "Entertainment", "Others"]
+    expenses = {category: st.number_input(f"{category} Expenses ({currency})", min_value=0.0, format="%.2f") for category in expense_categories}
+    
+    savings, savings_rate = calculate_savings(income, expenses)
+    st.write(f"### Monthly Savings: {currency} {savings:.2f}")
+    st.write(f"### Savings Rate: {savings_rate:.2f}%")
+    
+    # Pie Chart for Expense Breakdown
+    sizes = list(expenses.values()) + [savings]
+    if sum(sizes) > 0:
+        fig, ax = plt.subplots()
+        labels = list(expenses.keys()) + ["Savings"]
+        ax.pie(sizes, labels=labels, autopct='%1.1f%%', colors=["#ff9999","#66b3ff","#99ff99","#ffcc99","#c2c2f0","#ffb3e6","#8dd3c7"], startangle=140)
+        ax.axis('equal')
+        plt.setp(ax.texts, fontsize=8)  # Reduce font size of labels
+        st.pyplot(fig)
+    else:
+        st.write("No valid data to display in the pie chart.")
+
+# Investments Section
+with tab2:
+    st.header("Investment & Growth Projections")
+    savings_amount = st.number_input(f"Current Total Savings ({currency})", min_value=0.0, format="%.2f")
+    years = st.slider("Investment Duration (Years)", 1, 30, 10)
+    
+    investment_allocation = {
+        "Fixed Deposit": st.slider("% in Fixed Deposit", 0, 100, 25),
+        "Mutual Funds": st.slider("% in Mutual Funds", 0, 100, 25),
+        "Gold": st.slider("% in Gold", 0, 100, 25),
+        "Real Estate": st.slider("% in Real Estate", 0, 100, 25)
+    }
+    
+    # Add custom interest rate inputs for each investment type
+    st.subheader("Expected Annual Return Rates")
+    col1, col2 = st.columns(2)
+    
+    with col1:
+        fd_rate = st.number_input("Fixed Deposit Return Rate (%)", min_value=0.0, value=6.0, format="%.2f")
+        mutual_funds_rate = st.number_input("Mutual Funds Return Rate (%)", min_value=0.0, value=12.0, format="%.2f")
+    
+    with col2:
+        gold_rate = st.number_input("Gold Return Rate (%)", min_value=0.0, value=8.0, format="%.2f")
+        real_estate_rate = st.number_input("Real Estate Return Rate (%)", min_value=0.0, value=10.0, format="%.2f")
+    
+    # Use custom rates instead of fixed ones
+    return_rates = {
+        "Fixed Deposit": fd_rate,
+        "Mutual Funds": mutual_funds_rate,
+        "Gold": gold_rate,
+        "Real Estate": real_estate_rate
+    }
+    
+    # Move Monthly Contribution input below Mutual Funds slider
+    st.subheader("Mutual Funds Contribution")
+    mutual_funds_contribution = st.number_input(f"Monthly Contribution to Mutual Funds ({currency})", min_value=0.0, format="%.2f")
+    
+    if sum(investment_allocation.values()) > 100:
+        st.error("Total allocation cannot exceed 100%")
+    else:
+        yearly_values, category_growth = calculate_investment_growth(savings_amount, investment_allocation, years, return_rates, mutual_funds_contribution)
+        df = pd.DataFrame(list(yearly_values.items()), columns=["Year", "Total Value"])
+        st.line_chart(df.set_index("Year"))
+
+# Goals & Trends Section
+#The purpose of this code is to help users set a savings goal and visually track their progress toward that goal.
+# It creates a simple goal-tracking interface where users can see how close they are to reaching their financial target.
+with tab3:
+    st.header("Savings Goals & Trends")
+    goal_amount = st.number_input(f"Set Savings Goal ({currency})", min_value=0.0, format="%.2f")
+    if goal_amount > 0:
+        goal_progress = (savings_amount / goal_amount) * 100
+        st.progress(min(goal_progress / 100, 1.0))
+        st.write(f"### Progress: {goal_progress:.2f}% of {currency} {goal_amount:.2f}")
+    else:
+        st.write("Set a goal to track your progress!")
+    
+    # Bar Chart for Savings Growth Breakdown
+    if savings_amount > 0:
+        category_df = pd.DataFrame(category_growth)
+        category_df.index = range(1, years + 1)
+        st.subheader("Yearly Growth by Investment Type")
+        st.bar_chart(category_df)
+
+# Debt & Tax Estimator
+with tab4:
+    st.header("Debt & Loan Management")
+    loan_amount = st.number_input(f"Total Loan Amount ({currency})", min_value=0.0, format="%.2f")
+    loan_interest = st.number_input("Annual Interest Rate (%)", min_value=0.0, format="%.2f")
+    loan_years = st.slider("Loan Duration (Years)", 1, 30, 10)
+    
+    if loan_amount > 0 and loan_interest > 0:
+        monthly_rate = loan_interest / 100 / 12
+        months = loan_years * 12
+        emi = (loan_amount * monthly_rate * (1 + monthly_rate) ** months) / ((1 + monthly_rate) ** months - 1)
+        st.write(f"### Monthly EMI: {currency} {emi:.2f}")
+
+# Stock Suggester Section
+with tab5:
+    st.header("Stock Suggester")
+    
+    # Predefined list of stocks (reduced to avoid duplicates)
+    tickers = [
+        "AAPL", "MSFT", "GOOGL", "AMZN", "TSLA", "NVDA", "BRK-B", "META", "V", "JNJ",
+        "WMT", "PG", "MA", "DIS", "HD", "PYPL", "ADBE", "NFLX", "CRM", "INTC",
+        "KO", "PEP", "T", "VZ", "CSCO", "ORCL", "ABT", "ABBV", "TMO", "DHR",
+        "NKE", "MCD", "COST", "XOM", "CVX", "BAC", "WFC", "JPM", "C", "GS",
+        "MS", "BLK", "AXP", "SPGI", "MMM", "UNH", "LOW", "HON", "IBM", "GE",
+        "CAT", "DE", "BA", "RTX", "LMT", "NOC", "GD", "UPS", "FDX", "SBUX",
+        "CMCSA", "TXN", "QCOM", "AMD", "INTU", "AMAT", "LRCX", "ADI", "TGT",
+        "TJX", "ROST", "DG", "DLTR", "CVS", "WBA", "ANTM", "CI", "HUM", "ELV",
+        "AET", "GILD", "REGN", "AMGN", "BIIB", "VRTX", "ILMN", "MRK", "PFE", "BMY"
+    ]
+    
+    # Remove duplicates from the ticker list
+    tickers = list(dict.fromkeys(tickers))
+    
+    # Risk Tolerance Input
+    risk_tolerance = st.selectbox("Select Your Risk Tolerance", ["Low", "Medium", "High"])
+    
+    # Get currency conversion rate
+    conversion_rate = get_currency_conversion_rate(currency)
+    
+    # Monthly Savings Input (in selected currency)
+    monthly_savings_local = st.number_input(f"Monthly Savings Available for Stocks ({currency})", min_value=0.0, format="%.2f")
+    
+    # Convert to USD for stock filtering (since stock prices are in USD)
+    monthly_savings_usd = monthly_savings_local / conversion_rate
+    
+    # Fetch button to improve performance
+    if st.button("Fetch Stock Data and Get Recommendations"):
+        with st.spinner("Fetching stock data... This may take a minute."):
+            # Fetch historical stock data
+            stock_data = fetch_stock_data(tickers)
+            
+            # Recommend stocks based on risk tolerance and affordability
+            recommended_stocks = recommend_stocks(stock_data, risk_tolerance, monthly_savings_usd)
+            
+            if recommended_stocks:
+                st.write(f"### Recommended Stocks for {risk_tolerance} Risk Tolerance:")
+                for stock in recommended_stocks:
+                    # Convert price to local currency
+                    usd_price = stock_data[stock]['Current_Price_Value'].iloc[0]
+                    local_price = usd_price * conversion_rate
+                    
+                    st.write(f"- {stock} (Current Price: {currency} {local_price:.2f})")
+                
+                 # Display historical performance of recommended stocks
+                st.subheader("Historical Performance of Recommended Stocks")
+                for stock in recommended_stocks:
+                    st.write(f"#### {stock}")
+                    st.line_chart(stock_data[stock]['Close'])
+            else:
+                st.write("No stocks match your risk tolerance and budget.")
+    else:
+        st.info("Click the button above to fetch stock data and get recommendations.")

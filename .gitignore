@@ -1,0 +1,7 @@
+.venv/
+__pycache__/
+pipeline/.cache/
+*.pyc
+.DS_Store
+ml/_split.npz
+verify/cpp/meridian_check
