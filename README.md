@@ -30,6 +30,7 @@ Answer 20 questions about your income, debts, savings, goals and nerves. Meridia
 - [Technology](#technology)
 - [Limitations](#limitations)
 - [Project history](#project-history)
+- [Author](#author)
 
 ---
 
@@ -100,12 +101,12 @@ Nothing is monetised today. Options under consideration, none implemented:
 
 ### Traction
 
-32 users so far, before any public launch.
+32 people used Meridian before its public launch on GitHub Pages in December 2026. It is now open to anyone at the URL above, with no sign-up.
 
 ### Risks and open items
 
 1. **Regulation.** Personalised investment advice is licensed in many countries (for example, investment advisers in India register with SEBI). Meridian presents itself as educational. Get legal advice before charging for it or marketing it as advice.
-2. **Market-data licensing.** The snapshot is built from Yahoo Finance through `yfinance`, which is intended for personal use. A public or commercial launch should move to a licensed data provider.
+2. **Market-data licensing.** The snapshot is built from Yahoo Finance through `yfinance`, which is intended for personal use. Before any commercial use, move to a licensed data provider.
 3. **Data freshness.** Prices are a static snapshot (currently 11 Dec 2026). It needs a scheduled refresh; see [Refreshing the market data](#refreshing-the-market-data).
 4. **Accounts are device-local.** There is no sync across devices, and clearing browser data erases accounts (Profile has *Export backup*). Cross-device sync would need a backend and is the largest product change on the roadmap.
 5. **Model limits.** The statistical models use one year of weekly data from one market regime.
@@ -137,6 +138,8 @@ First screen: **Create free account**, **Sign in**, **See a sample plan** (faste
 **Accounts.** Meridian has no server, so accounts are local to the browser. The optional passcode is hashed (PBKDF2, 150,000 iterations) and only keeps casual visitors out. It is not encryption and cannot be recovered.
 
 ## Deploy it
+
+**Live deployment:** <https://prakharbansal0810.github.io/FinancialAdvisoryApp/>, served by GitHub Pages. The workflow in `.github/workflows/pages.yml` publishes `app/` on every push to `main`, usually within a minute.
 
 The deployable unit is the `app/` folder: static files, about 1.5 MB (0.7 MB gzipped), no backend, no environment variables, no secrets.
 
@@ -264,6 +267,8 @@ The original Streamlit prototype (`FinancialAdvisorApp`) was developed in **Apri
 
 Meridian is an educational planning tool, **not a licensed financial adviser**. Output is based on historical data and simple assumptions. Markets can fall, and past performance does not guarantee future results.
 
----
+## Author
 
-Built by Prakhar Bansal.
+**Prakhar Bansal** is the sole author of Meridian: product design, the planning engine and interface, the market-data pipeline, the statistical models, the verification suite and this documentation.
+
+Copyright © Prakhar Bansal. No open-source licence has been granted; all rights reserved.

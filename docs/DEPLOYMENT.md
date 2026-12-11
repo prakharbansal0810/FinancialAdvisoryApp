@@ -1,5 +1,7 @@
 # Deploying Meridian
 
+**Current production:** <https://prakharbansal0810.github.io/FinancialAdvisoryApp/> on GitHub Pages ([option A](#option-a-github-pages)). Every push to `main` redeploys it.
+
 Meridian is a static site. Deploying it means putting the contents of the `app/` folder behind HTTPS. There is no build step, no backend, no database, no environment variables and no secrets.
 
 | | |
@@ -27,7 +29,9 @@ Free, and the quickest first launch. A workflow is included at `.github/workflow
 1. Push the repository to GitHub.
 2. Open **Settings → Pages**. Under **Build and deployment → Source**, choose **GitHub Actions**.
 3. Push to `main` (or run the workflow from the **Actions** tab). When it finishes, the site is at
-   `https://<your-username>.github.io/FinancialAdvisoryApp/`.
+   `https://<your-username>.github.io/FinancialAdvisoryApp/`. For this repository that is <https://prakharbansal0810.github.io/FinancialAdvisoryApp/>.
+
+   To check a deploy from the command line: `gh run list --workflow pages.yml --limit 1`.
 4. Optional custom domain: **Settings → Pages → Custom domain**, add a `CNAME` record at your DNS provider, then tick **Enforce HTTPS**.
 
 Limit: GitHub Pages cannot set response headers, so the [security headers](#security-headers) below are not applied. If you need them, use option B or C, or put Cloudflare in front of Pages.
