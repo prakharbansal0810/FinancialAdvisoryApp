@@ -1,0 +1,4 @@
+# Send only what the image needs; the repository holds a large Python environment.
+*
+!app/
+!deploy/nginx.conf
